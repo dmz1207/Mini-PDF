@@ -1,5 +1,11 @@
 # Mini PDF
 
+## 0.12.9 — Scrolling and panning
+
+[Download Mini PDF for Windows x64](https://github.com/dmz1207/Mini-PDF/releases/latest/download/Mini-PDF.exe) · [Release notes](https://github.com/dmz1207/Mini-PDF/releases/latest)
+
+Mouse-wheel scrolling, hand panning and scrollbar dragging now keep page content visible while sharp tiles arrive. Mini PDF prepares nearby pages in both directions and gives priority to the current viewport. The canvas cache stays within 64 MiB.
+
 ## 0.12.8 — 连续缩放 / Continuous zoom
 
 缩放期间保留已渲染的页面，新尺寸的清晰页面完成后替换，减少闪白。支持整页与分块预览；编辑或刷新文档时清除旧预览。最新程序请从 [Releases](https://github.com/dmz1207/Mini-PDF/releases/latest) 下载。
@@ -50,11 +56,11 @@ Package availability uses a short location-aware snapshot; repeated menu and mou
 
 Mini PDF combines a compact, Sumatra-inspired reading interface with PDF text, object, annotation, page, watermark, signature and printing tools. It uses Windows controls and PDFium, with no Electron, WebView or bundled browser runtime.
 
-The **v0.12.7** release is one approximately **3.4 MiB executable** for **Windows 10 / Windows 11 x64**. English is the default interface and documentation; Simplified Chinese is the second option.
+The **v0.12.9** release is one approximately **3.4 MiB executable** for **Windows 10 / Windows 11 x64**. English is the default interface and documentation; Simplified Chinese is the second option.
 
-[**Download Mini PDF.exe**](https://github.com/dmz1207/Mini-PDF/raw/refs/heads/main/Mini%20PDF.exe) · [Source code](.) · [Test record](测试记录.md) · [Report an issue](https://github.com/dmz1207/Mini-PDF/issues)
+[**Download Mini PDF.exe**](https://github.com/dmz1207/Mini-PDF/releases/latest/download/Mini-PDF.exe) · [Source code](.) · [Test record](测试记录.md) · [Report an issue](https://github.com/dmz1207/Mini-PDF/issues)
 
-Verification: **847 reader regression assertions**, **21 photo/file/screenshot checks** and **10 final portable-reader integration checks** passed locally. [GitHub checks passed](https://github.com/dmz1207/Mini-PDF/actions/runs/41366981239), including 4,211 public PDF paths, text editing, Office conversion and forms. See [scope and limits](测试记录.md). [Offline AI setup](OfflineAI.md).
+In a previous release, **847 reader regression assertions**, **21 photo/file/screenshot checks** and **10 final portable-reader integration checks** passed locally. [GitHub checks passed](https://github.com/dmz1207/Mini-PDF/actions/runs/41366981239), including 4,211 public PDF paths, text editing, Office conversion and forms. See [scope and limits](测试记录.md). [Offline AI setup](OfflineAI.md).
 
 ## New in v0.12.4
 

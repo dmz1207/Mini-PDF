@@ -407,6 +407,35 @@ namespace MiniPdf
                 return true;
             }
         }
+        // Reorder only work that has not started. Killing a worker at each page
+        // boundary would also discard the PDF it already has open.
+        internal enum Priority { Discard, Nearby, Visible }
+        internal static void UpdateViewport(Control owner, Func<int, Size, Rectangle, Priority> classify)
+        {
+            lock (gate)
+            {
+                int front = 0;
+                for (int i = 0; i < queue.Count; )
+                {
+                    Job job = queue[i];
+                    if (job.Owner != owner) { i++; continue; }
+                    var priority = classify(job.Page, new Size(job.Width, job.Height), job.Region);
+                    if (priority == Priority.Discard)
+                    {
+                        queue.RemoveAt(i);
+                        job.Source.Dispose();
+                        continue;
+                    }
+                    job.Prefetch = priority == Priority.Nearby;
+                    if (!job.Prefetch)
+                    {
+                        if (i != front) { queue.RemoveAt(i); queue.Insert(front, job); }
+                        front++;
+                    }
+                    i++;
+                }
+            }
+        }
         internal static void Cancel(Control owner, bool running)
         {
             lock (gate)

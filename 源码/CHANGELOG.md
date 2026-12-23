@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.9 — Scrolling and panning
+
+Mouse-wheel scrolling, hand panning and scrollbar dragging now keep page content visible while sharp tiles arrive. Mini PDF prepares nearby pages in both directions and gives priority to the current viewport. The canvas cache stays within 64 MiB.
+
 ## 0.12.8 — 连续缩放 / Continuous zoom
 
 缩放期间保留已渲染的页面，新尺寸的清晰页面完成后替换，减少闪白。支持整页与分块预览；编辑或刷新文档时清除旧预览。最新程序请从 [Releases](https://github.com/dmz1207/Mini-PDF/releases/latest) 下载。

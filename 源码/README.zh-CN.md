@@ -1,5 +1,11 @@
 # Mini PDF
 
+## 0.12.9 — 滚动与拖动
+
+[下载 Mini PDF（Windows x64）](https://github.com/dmz1207/Mini-PDF/releases/latest/download/Mini-PDF.exe) · [发布说明](https://github.com/dmz1207/Mini-PDF/releases/latest)
+
+修复滚轮、抓手和拖动滚动条时容易闪白的问题。高倍放大时用同页预览补上新露出的区域，高清图块就绪后局部更新。相邻页面双向预读，画布缓存仍限制在 64 MiB。
+
 ## 0.12.8 — 连续缩放 / Continuous zoom
 
 缩放期间保留已渲染的页面，新尺寸的清晰页面完成后替换，减少闪白。支持整页与分块预览；编辑或刷新文档时清除旧预览。最新程序请从 [Releases](https://github.com/dmz1207/Mini-PDF/releases/latest) 下载。
@@ -48,11 +54,11 @@ Package availability uses a short location-aware snapshot; repeated menu and mou
 
 **轻量、原生的 Windows PDF 阅读器与编辑器。**
 
-v0.12.4，单 EXE 约 **3.33 MiB**，面向 Windows 10 / 11 x64。使用系统 Windows Forms、PDFium、Windows 打印及密码学接口，没有 Electron、WebView 或浏览器运行时。默认英文，简体中文排第二，可在菜单中即时切换。
+v0.12.9，单 EXE 约 **3.37 MiB**，面向 Windows 10 / 11 x64。使用系统 Windows Forms、PDFium、Windows 打印及密码学接口，没有 Electron、WebView 或浏览器运行时。默认英文，简体中文排第二，可在菜单中即时切换。
 
-[下载 Mini PDF.exe](https://github.com/dmz1207/Mini-PDF/raw/refs/heads/main/Mini%20PDF.exe) · [源代码](.) · [测试记录](测试记录.md) · [反馈问题](https://github.com/dmz1207/Mini-PDF/issues)
+[下载 Mini PDF.exe](https://github.com/dmz1207/Mini-PDF/releases/latest/download/Mini-PDF.exe) · [源代码](.) · [测试记录](测试记录.md) · [反馈问题](https://github.com/dmz1207/Mini-PDF/issues)
 
-本次通过 **847 项阅读器回归断言、21 项照片／文件／截图检查及 10 项最终便携版集成检查**。[GitHub 检查通过](https://github.com/dmz1207/Mini-PDF/actions/runs/41366981239)，涵盖 4,211 个公开 PDF 路径、文字编辑、Office 转换和表单。范围与限制见[测试记录](测试记录.md)，外挂使用见[离线 AI](OfflineAI.md)。
+此前版本通过 **847 项阅读器回归断言、21 项照片／文件／截图检查及 10 项最终便携版集成检查**。[GitHub 检查通过](https://github.com/dmz1207/Mini-PDF/actions/runs/41366981239)，涵盖 4,211 个公开 PDF 路径、文字编辑、Office 转换和表单。范围与限制见[测试记录](测试记录.md)，外挂使用见[离线 AI](OfflineAI.md)。
 
 ## v0.12.4 更新
 

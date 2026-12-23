@@ -1,1 +1,18 @@
-{"version":"0.12.8","date":"2026-11-18","zoom_assertions":53,"raster_assertions":30,"cases":["immediate frame at 125,95,200,450,390,115 percent","30 rapid zoom transitions","64 MiB cache bound","ready rasters bypass scaled previews","edit invalidates old preview pixels","exact native tile and full-page pixels at four rotations","owned worker termination and restart","shutdown releases render workers"]}
+{
+  "version": "0.12.9",
+  "date": "2026-12-23",
+  "zoom_assertions": 53,
+  "scroll_assertions": 12,
+  "raster_assertions": 30,
+  "canvas_cache_mib": 64,
+  "scroll_grace_ms": 120,
+  "cases": [
+    "immediate intermediate frames and rapid zoom transitions",
+    "vertical and two-axis panning at 350%",
+    "backwards scroll, equal-size fit transitions and hand-tool page changes",
+    "cold thumb jump, reversal before delivery and 20 successive thumb changes",
+    "final hit-testing, explicit navigation during a jump and cache limits",
+    "new document epoch discards old previews",
+    "native-resolution pixel equality at four rotations and worker recovery"
+  ]
+}

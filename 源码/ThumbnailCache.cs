@@ -77,7 +77,15 @@ namespace MiniPdf
                                 images.Remove(old);
                                 recent.RemoveFirst();
                             }
-                            owner.Invalidate();
+                            // A thumbnail may complete after the sidebar scrolled.
+                            // Repaint only its current row, not the entire list.
+                            var list = owner as ListBox;
+                            if (list == null) owner.Invalidate();
+                            else if (page < list.Items.Count)
+                            {
+                                var bounds = list.GetItemRectangle(page);
+                                if (bounds.IntersectsWith(list.ClientRectangle)) list.Invalidate(bounds);
+                            }
                         }))
                     pending.Remove(key);
             }

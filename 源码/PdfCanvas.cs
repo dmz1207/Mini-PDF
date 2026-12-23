@@ -45,9 +45,13 @@ namespace MiniPdf
         readonly HashSet<string> pending = new HashSet<string>();
         readonly HashSet<string> failed = new HashSet<string>();
         PdfDocument cachedDocument;
-        bool quickTried;
+        bool quickTried, retryVisible;
         int cachedEpoch = -1, renderGeneration;
         long cacheBytes;
+        const long CacheLimit = 64L * 1024 * 1024;
+        const int TileSize = 768;
+        Rectangle lastRenderViewport;
+        int scrollDirection = 1;
         Rectangle[] pageRects = new Rectangle[0];
         struct RowRange
         {
@@ -111,6 +115,7 @@ namespace MiniPdf
         readonly List<N.Pt> stroke = new List<N.Pt>();
         readonly List<Point> screenStroke = new List<Point>();
         bool rebuilding;
+        int fittedPage = -1;
         Size lastViewport;
         PdfDocument Doc
         {
@@ -140,9 +145,12 @@ namespace MiniPdf
         }
         void ClearImages()
         {
+            CancelPendingScroll();
             RenderPool.Cancel(this, true);
             renderGeneration++;
             quickTried = false;
+            retryVisible = false;
+            lastRenderViewport = Rectangle.Empty;
             pending.Clear();
             failed.Clear();
             foreach (var entry in images.Values)
@@ -162,7 +170,7 @@ namespace MiniPdf
             AutoScrollPosition = Point.Empty;
             lastViewport = Size.Empty;
         }
-        string ImageKey(int index, Rectangle page, Rectangle region)
+        string ImageKey(int index, Size page, Rectangle region)
         {
             return index + ":" + page.Width + ":" + page.Height + ":" + ViewRotation + ":" + region.X + ":" + region.Y +
                    ":" + region.Width + ":" + region.Height;
@@ -173,19 +181,23 @@ namespace MiniPdf
                                          Rotation = ViewRotation, PageSize = size, Region = region };
             images.Add(key, item);
             cacheBytes += (long)frame.Image.Width * frame.Image.Height * 4;
-            while (images.Count > 1 && (images.Count > 96 || cacheBytes > 64L * 1024 * 1024))
+            while (images.Count > 1 && (images.Count > 96 || cacheBytes > CacheLimit))
             {
-                string oldest = imageOrder.First.Value;
+                // A late prefetch must not evict visible tiles and make them flash
+                // in and out of the cache on each repaint.
+                var node = imageOrder.First;
+                while (node != null && IsVisibleRaster(images[node.Value])) node = node.Next;
+                string oldest = (node ?? imageOrder.First).Value;
                 var prior = images[oldest];
                 cacheBytes -= (long)prior.Frame.Image.Width * prior.Frame.Image.Height * 4;
                 prior.Frame.Dispose();
                 images.Remove(oldest);
-                imageOrder.RemoveFirst();
+                imageOrder.Remove(prior.Node);
             }
         }
         Bitmap CachedImage(int index, Rectangle page, Rectangle region, bool prefetch)
         {
-            string key = ImageKey(index, page, region);
+            string key = ImageKey(index, page.Size, region);
             CachedFrame entry;
             if (images.TryGetValue(key, out entry))
             {
@@ -235,6 +247,7 @@ namespace MiniPdf
                                            {
                                                failed.Add(key);
                                                owner.Report(error.Message);
+                                               PresentPendingScroll();
                                                Invalidate();
                                                return;
                                            }
@@ -245,10 +258,29 @@ namespace MiniPdf
                                            }
                                            if (RenderPool.UsesWindows(Doc.GetRenderSource(), index)) Doc.RestrictCompatibilityPreview();
                                            StoreFrame(key, frame, index, page.Size, region);
-                                           Invalidate();
+                                           PresentPendingScroll();
+                                           if (retryVisible && pending.Count < 32)
+                                           {
+                                               // Very small zooms can expose more pages than
+                                               // the worker queue can accept in one paint.
+                                               retryVisible = false;
+                                               Invalidate();
+                                               return;
+                                           }
+                                           // Completion can arrive several scroll events later.
+                                           // Map the region using the current layout and offset.
+                                           Rectangle dirty = ScreenRect(pageRects[index]);
+                                           if (dirty.Size == page.Size)
+                                               dirty = new Rectangle(dirty.X + region.X, dirty.Y + region.Y,
+                                                                     region.Width, region.Height);
+                                           dirty.Intersect(ClientRectangle);
+                                           if (dirty.Width > 0 && dirty.Height > 0) Invalidate(dirty);
                                        });
                 if (!accepted)
+                {
                     pending.Remove(key);
+                    if (!prefetch) retryVisible = true;
+                }
                 else
                     RenderRequestsForTest++;
             }
@@ -264,6 +296,140 @@ namespace MiniPdf
             return page.Width <= 4096 && page.Height <= 4096 &&
                    (long)page.Width * page.Height <=
                        Math.Min(4000000, Math.Max(1200000, (long)ClientSize.Width * ClientSize.Height * 2));
+        }
+        bool IsVisibleRaster(CachedFrame entry)
+        {
+            if (entry.Rotation != ViewRotation || entry.Page >= pageRects.Length) return false;
+            var page = ScreenRect(pageRects[entry.Page]);
+            if (entry.PageSize != page.Size) return false;
+            var area = entry.Region;
+            area.Offset(page.Location);
+            return area.IntersectsWith(ClientRectangle);
+        }
+        // Tiled pages need a complete, inexpensive fallback even when opened
+        // directly at high magnification. Store it in the same bounded LRU.
+        Size PreviewSize(Rectangle page)
+        {
+            if (WholePage(page) && (long)page.Width * page.Height <= 2000000) return page.Size;
+            double scale = Math.Min(1.0, 1024.0 / Math.Max(page.Width, page.Height));
+            return new Size(Math.Max(1, (int)Math.Round(page.Width * scale)),
+                            Math.Max(1, (int)Math.Round(page.Height * scale)));
+        }
+        bool PreparePage(int index, bool prefetch)
+        {
+            if (index < 0 || index >= pageRects.Length || pageRects[index].IsEmpty) return true;
+            var page = pageRects[index];
+            Size size = PreviewSize(page);
+            if (!prefetch || size != page.Size)
+            {
+                foreach (var entry in images.Values)
+                    if (entry.Page == index && entry.Rotation == ViewRotation &&
+                        entry.Region.Size == entry.PageSize && (!prefetch ||
+                        (entry.PageSize.Width >= size.Width && entry.PageSize.Height >= size.Height)))
+                    {
+                        imageOrder.Remove(entry.Node);
+                        imageOrder.AddLast(entry.Node);
+                        return true;
+                    }
+            }
+            var preview = new Rectangle(Point.Empty, size);
+            CachedImage(index, preview, preview, prefetch);
+            return prefetch || !pending.Contains(ImageKey(index, size, preview));
+        }
+        RenderPool.Priority RankRaster(int index, Size size, Rectangle region)
+        {
+            var page = pageRects[index];
+            var area = size == page.Size ? region : new Rectangle(Point.Empty, page.Size);
+            area.Offset(page.Location);
+            if (area.IntersectsWith(lastRenderViewport)) return RenderPool.Priority.Visible;
+            var nearby = lastRenderViewport;
+            nearby.Inflate(TileSize, Math.Max(TileSize, nearby.Height * 2));
+            if (area.IntersectsWith(nearby)) return RenderPool.Priority.Nearby;
+            pending.Remove(ImageKey(index, size, region));
+            return RenderPool.Priority.Discard;
+        }
+        void UpdateRenderViewport(Rectangle viewport)
+        {
+            if (viewport == lastRenderViewport) return;
+            if (!lastRenderViewport.IsEmpty && viewport.Y != lastRenderViewport.Y)
+                scrollDirection = viewport.Y > lastRenderViewport.Y ? 1 : -1;
+            lastRenderViewport = viewport;
+            if (pending.Count != 0) RenderPool.UpdateViewport(this, RankRaster);
+        }
+        protected override bool PrepareScroll(Point position)
+        {
+            if (images.Count == 0 || rebuilding || down || InlineEditing || Doc == null ||
+                cachedDocument != Doc || Doc.RenderEpoch != cachedEpoch || pageRects.Length == 0)
+                return true;
+            var target = new Rectangle(position, ClientSize);
+            UpdateRenderViewport(target);
+            var screen = target;
+            screen.Offset(AutoScrollPosition);
+            int first, end;
+            VisibleRange(screen, out first, out end);
+            // Don't wait for a whole contact sheet. At normal reading sizes
+            // queue only the missing page overviews, not dozens of distant tiles.
+            if (end - first > 6) return true;
+            bool ready = true;
+            for (int i = first; i < end; i++)
+            {
+                var page = pageRects[i];
+                if (!page.IntersectsWith(target)) continue;
+                try
+                {
+                    if (!PreparePage(i, false)) ready = false;
+                }
+                catch (Exception error) { owner.Report(error.Message); }
+            }
+            return ready;
+        }
+        void PrepareNeighbors(int first, int end)
+        {
+            if (first >= end || pending.Count >= 8) return;
+            // Base the look-ahead on what is actually on screen, even when
+            // the hand tool or a selection has not changed the active page.
+            int ahead = scrollDirection > 0 ? end : first - 1;
+            int behind = scrollDirection > 0 ? first - 1 : end;
+            var nearby = lastRenderViewport;
+            nearby.Inflate(TileSize, Math.Max(TileSize, nearby.Height * 2));
+            if (ahead >= 0 && ahead < pageRects.Length && nearby.IntersectsWith(pageRects[ahead]))
+                PreparePage(ahead, true);
+            if (behind >= 0 && behind < pageRects.Length && nearby.IntersectsWith(pageRects[behind]))
+                PreparePage(behind, true);
+            if (pending.Count < 6 && WholePage(pageRects[first]))
+            {
+                PreparePage(ahead + scrollDirection, true);
+                PreparePage(behind - scrollDirection, true);
+            }
+        }
+        void PrepareEdges(int index, Rectangle page)
+        {
+            // One short strip in the direction of travel is usually enough
+            // for the next wheel tick. Limit speculative tiles on large screens.
+            if (pending.Count >= 6 || (long)ClientSize.Width * ClientSize.Height > 4000000) return;
+            var band = ClientRectangle;
+            band.Inflate(240, 128);
+            if (scrollDirection < 0) band.Y -= 384;
+            band.Height += 384;
+            band.Intersect(page);
+            if (band.Width <= 0 || band.Height <= 0) return;
+            int left = (band.Left - page.Left) / TileSize * TileSize;
+            int top = (band.Top - page.Top) / TileSize * TileSize;
+            int bottom = (band.Bottom - page.Top - 1) / TileSize * TileSize;
+            for (int y = scrollDirection > 0 ? bottom : top; y >= top && y <= bottom; y -= scrollDirection * TileSize)
+                for (int x = left; x < band.Right - page.Left; x += TileSize)
+                {
+                    var region = TileRegion(page, x, y);
+                    var bounds = region;
+                    bounds.Offset(page.Location);
+                    if (bounds.IntersectsWith(ClientRectangle)) continue;
+                    CachedImage(index, page, region, true);
+                    if (pending.Count >= 6) return;
+                }
+        }
+        static Rectangle TileRegion(Rectangle page, int x, int y)
+        {
+            return new Rectangle(x, y, Math.Min(TileSize, page.Width - x), Math.Min(TileSize, page.Height - y));
         }
         void DrawPageImage(Graphics graphics, int index, Rectangle page, Rectangle clip)
         {
@@ -281,13 +447,13 @@ namespace MiniPdf
             Rectangle visible = Rectangle.Intersect(page, Rectangle.Intersect(ClientRectangle, clip));
             if (visible.IsEmpty)
                 return;
-            const int tile = 768;
+            const int tile = TileSize;
             int firstX = Math.Max(0, (visible.Left - page.Left) / tile * tile),
                 firstY = Math.Max(0, (visible.Top - page.Top) / tile * tile);
             for (int y = firstY; y < visible.Bottom - page.Top; y += tile)
                 for (int x = firstX; x < visible.Right - page.Left; x += tile)
                 {
-                    var region = new Rectangle(x, y, Math.Min(tile, page.Width - x), Math.Min(tile, page.Height - y));
+                    var region = TileRegion(page, x, y);
                     var image = CachedImage(index, page, region, false);
                     if (image != null)
                         graphics.DrawImageUnscaled(image, page.X + x, page.Y + y);
@@ -306,11 +472,12 @@ namespace MiniPdf
             double wholeDistance = Double.MaxValue, tileDistance = Double.MaxValue;
             foreach (var entry in images.Values)
             {
-                if (entry.Page != index || entry.Rotation != ViewRotation || entry.PageSize == page.Size) continue;
+                if (entry.Page != index || entry.Rotation != ViewRotation) continue;
                 double distance = Math.Abs(Math.Log((double)entry.PageSize.Width / page.Width));
                 bool full = entry.Region.Location == Point.Empty && entry.Region.Size == entry.PageSize;
                 if (full && distance < wholeDistance) { whole = entry; wholeDistance = distance; }
-                else if (!full && distance < tileDistance) { tiled = entry; tileDistance = distance; }
+                else if (!full && (entry.PageSize != page.Size || WholePage(page)) && distance < tileDistance)
+                { tiled = entry; tileDistance = distance; }
             }
             if (whole == null && tiled == null) return;
             var state = graphics.Save();
@@ -318,6 +485,7 @@ namespace MiniPdf
             {
                 graphics.SetClip(Rectangle.Intersect(page, Rectangle.Intersect(ClientRectangle, clip)), CombineMode.Intersect);
                 graphics.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                graphics.CompositingMode = CompositingMode.SourceCopy;
                 graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 using (var attributes = new ImageAttributes())
                 {
@@ -337,9 +505,18 @@ namespace MiniPdf
             var r = entry.Region;
             var target = Rectangle.FromLTRB(page.X + (int)Math.Round(r.Left * sx), page.Y + (int)Math.Round(r.Top * sy),
                                             page.X + (int)Math.Round(r.Right * sx), page.Y + (int)Math.Round(r.Bottom * sy));
-            if (!target.IntersectsWith(Rectangle.Intersect(ClientRectangle, clip))) return;
+            var dest = Rectangle.Intersect(target, Rectangle.Intersect(ClientRectangle, clip));
+            if (dest.Width <= 0 || dest.Height <= 0 || target.Width <= 0 || target.Height <= 0) return;
             var image = entry.Frame.Image;
-            graphics.DrawImage(image, target, 0, 0, image.Width, image.Height, GraphicsUnit.Pixel, attributes);
+            if (target.Width <= 8192 && target.Height <= 8192)
+                graphics.DrawImage(image, target, 0, 0, image.Width, image.Height, GraphicsUnit.Pixel, attributes);
+            else
+            {
+                // Keep GDI+ destination coordinates small even at 6400%.
+                float dx = (float)image.Width / target.Width, dy = (float)image.Height / target.Height;
+                graphics.DrawImage(image, dest, (dest.X-target.X)*dx, (dest.Y-target.Y)*dy,
+                                   dest.Width*dx, dest.Height*dy, GraphicsUnit.Pixel, attributes);
+            }
             imageOrder.Remove(entry.Node); imageOrder.AddLast(entry.Node);
             PreviewFramesForTest++;
         }
@@ -430,6 +607,7 @@ namespace MiniPdf
             rebuilding = true;
             try
             {
+                CancelPendingScroll();
                 bool hasAnchor =
                     !resetScroll && Doc != null && Doc.Index < pageRects.Length && !pageRects[Doc.Index].IsEmpty;
                 double anchorX = 0, anchorY = 0;
@@ -450,6 +628,7 @@ namespace MiniPdf
                 {
                     RenderPool.Cancel(this, true);
                     renderGeneration++;
+                    retryVisible = false;
                     pending.Clear();
                     failed.Clear();
                 }
@@ -581,6 +760,8 @@ namespace MiniPdf
                     horizontal = nextHorizontal;
                 }
                 pageRects = rectangles;
+                fittedPage = Doc.Index;
+                lastRenderViewport = Rectangle.Empty;
                 IndexRows();
                 SyncPageSize();
                 AutoScrollMinSize = new Size(contentWidth, contentHeight);
@@ -711,15 +892,19 @@ namespace MiniPdf
             if (pageRects.Length == 0)
                 return;
             var viewport = ClientRectangle;
-            viewport.Inflate(80, 80);
+            if (!ScrollPending)
+                UpdateRenderViewport(new Rectangle(-AutoScrollPosition.X, -AutoScrollPosition.Y, viewport.Width, viewport.Height));
             int first, end;
-            VisibleRange(viewport, out first, out end);
+            var visible = viewport;
+            if (LayoutMode == PageLayout.Grid) visible.Inflate(0, 30);
+            VisibleRange(visible, out first, out end);
             for (int i = first; i < end; i++)
             {
                 if (pageRects[i].IsEmpty)
                     continue;
                 var page = ScreenRect(pageRects[i]);
-                if (!viewport.IntersectsWith(page))
+                if (!visible.IntersectsWith(page) || !e.ClipRectangle.IntersectsWith(
+                        Rectangle.FromLTRB(page.Left - 2, page.Top - 2, page.Right + 5, page.Bottom + 30)))
                     continue;
                 using (var shadow = new SolidBrush(Color.FromArgb(35, 30, 45, 60)))
                     g.FillRectangle(shadow, page.X + 3, page.Y + 4, page.Width + 1, page.Height + 1);
@@ -742,17 +927,19 @@ namespace MiniPdf
                                           new Rectangle(page.X, page.Bottom + 3, page.Width, 26),
                                           Color.FromArgb(100, 110, 120), TextFormatFlags.HorizontalCenter);
             }
-            if (pending.Count < 4)
+            if (!ScrollPending && e.ClipRectangle.Contains(viewport) && !retryVisible)
             {
-                for (int offset = 1; offset <= 2; offset++)
+                try
                 {
-                    int next = Doc.Index + offset;
-                    if (next >= pageRects.Length)
-                        break;
-                    var rect = pageRects[next];
-                    if (!rect.IsEmpty && WholePage(rect))
-                        CachedImage(next, rect, new Rectangle(0, 0, rect.Width, rect.Height), true);
+                    for (int i = first; i < end; i++)
+                        if (!pageRects[i].IsEmpty && !WholePage(pageRects[i]) && viewport.IntersectsWith(ScreenRect(pageRects[i])))
+                        {
+                            PreparePage(i, true);
+                            PrepareEdges(i, ScreenRect(pageRects[i]));
+                        }
+                    PrepareNeighbors(first, end);
                 }
+                catch (Exception error) { owner.Report(error.Message); }
             }
             if (Doc.CompatibilityPreview)
             {
@@ -826,6 +1013,7 @@ namespace MiniPdf
         }
         protected override void OnMouseDown(MouseEventArgs e)
         {
+            CancelPendingScroll();
             if(InlineEditing&&!ConfirmInlineText())return;
             base.OnMouseDown(e);
             owner.DismissTranslation();
@@ -895,7 +1083,8 @@ namespace MiniPdf
                 return;
             if (panning)
             {
-                AutoScrollPosition = new Point(-scrollOrigin.X + origin.X - e.X, -scrollOrigin.Y + origin.Y - e.Y);
+                RequestScroll(-scrollOrigin.X + origin.X - e.X, -scrollOrigin.Y + origin.Y - e.Y,
+                              Math.Abs(origin.Y - e.Y) >= Math.Abs(origin.X - e.X), ScrollEventType.ThumbTrack);
                 return;
             }
             if (down)
@@ -939,6 +1128,7 @@ namespace MiniPdf
                 panning = false;
                 Capture = false;
                 Cursor = Mode == Tool.Hand || spacePan ? Cursors.Hand : Cursors.Default;
+                UpdatePageAfterScroll();
                 return;
             }
             if (!down || e.Button != MouseButtons.Left || Doc == null)
@@ -1131,6 +1321,25 @@ namespace MiniPdf
         protected override void OnScroll(ScrollEventArgs e)
         {
             base.OnScroll(e);
+            UpdatePageAfterScroll();
+        }
+        // Only recalculate fit if the reference page/spread really changed.
+        // Rebuilding used to cancel every in-flight tile even for identical pages.
+        bool SameFit(int next)
+        {
+            if (fittedPage < 0 || fittedPage >= pageRects.Length) return false;
+            if (next == fittedPage) return true;
+            if (LayoutMode == PageLayout.Single) return Doc.PageSize(next) == Doc.PageSize(fittedPage);
+            if (LayoutMode == PageLayout.Grid) return false;
+            int start = LayoutMode == PageLayout.Book ? 1 : 0;
+            if (fittedPage < start || next < start) return false;
+            int a = start + (fittedPage - start) / 2 * 2, b = start + (next - start) / 2 * 2;
+            if (a == b) return true;
+            return a + 1 < Doc.Count && b + 1 < Doc.Count &&
+                   Doc.PageSize(a) == Doc.PageSize(b) && Doc.PageSize(a + 1) == Doc.PageSize(b + 1);
+        }
+        void UpdatePageAfterScroll()
+        {
             if (InlineEditing || Doc == null || rebuilding || down || panning || !Continuous || pageRects.Length == 0)
                 return;
             long bestArea = 0, activeArea = 0;
@@ -1152,7 +1361,7 @@ namespace MiniPdf
             {
                 owner.ActivatePageFromCanvas(best,true);
                 SyncPageSize();
-                if (Fit != 0)
+                if (Fit != 0 && !SameFit(Doc.Index))
                     Rebuild(false);
             }
         }

@@ -1,4 +1,7 @@
-Mini PDF 0.12.7 User Guide
+Mini PDF 0.12.9 User Guide
+
+Scrolling and panning
+Mini PDF prepares nearby pages as you scroll. At high zoom, newly exposed areas can show a preview of the same page until the sharp tiles arrive.
 
 Rectangle fills and permanent redaction
 Choose Fill in the editing toolbar or Black box for a solid rectangle. Double-click an existing path to edit its border and fill. Ordinary fills are removable and do not permanently remove content.
