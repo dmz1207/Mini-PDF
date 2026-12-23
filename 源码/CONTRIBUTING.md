@@ -1,15 +1,40 @@
-# Contributing
+# Build and test Mini PDF
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+**English** · [简体中文](CONTRIBUTING.zh-CN.md) · [Contributing](../CONTRIBUTING.md)
 
-Report a bug with the Mini PDF version, Windows build, display scaling, exact steps and expected behavior. Include a public PDF link or a reduced sample when possible. Remove private information before sharing. A screenshot alone cannot establish its original PDF structure.
+## Build on Windows x64
 
-Keep changes focused, use native Windows APIs, and retain vector/text content and original files. Reproduce a reported failure before changing rendering or save behavior. Add a small regression fixture or pinned public-case test when useful. Compare saved files with an independent parser/renderer; a successful open alone is insufficient.
+Run the following commands from the repository root. The [build script](build.ps1) uses the Windows .NET Framework compiler, pins PDFium without V8 or XFA and checks the download before compiling.
 
-Build with 源码/build.ps1. Full desktop verification and public-corpus commands are documented in [Compatibility](Compatibility.md). Python dependencies are development-only. All local downloads, build files and test outputs belong in work; never commit test certificates, user PDFs, corpus downloads or unpacked runtimes.
+~~~powershell
+powershell -File .\源码\build.ps1
+~~~
 
-The checked-in workflow runs bounded native preservation checks on Windows after relevant pushes/pull requests. compare_corpus.py rejects new failures against reviewed, content-identical baseline entries. It does not replace desktop interaction, printer/device testing, or review of known exceptions. A timeout can depend on machine load; investigate before changing the baseline.
+## Test the reader
 
-## 中文
+Install Python packages from [requirements-dev.txt](requirements-dev.txt) for development tests. Install OpenSSL for independent signature checks. The reader itself runs without these tools.
 
-反馈请附版本、Windows 版本、显示缩放、操作步骤，以及可公开的原 PDF 或精简样本。不要提交含隐私的文件。修复优先保留原文、文字和矢量，使用独立工具验证保存结果；仅能打开不代表正确。全部临时文件放 work，测试证书、下载库、运行缓存不要提交。完整复测方法及已知问题见兼容性报告。
+Prepare the fixed public corpus as described in the [compatibility report](Compatibility.md). Missing external fixtures are skipped, so check the test log for actual coverage.
+
+~~~powershell
+python .\源码\verify_pdf.py fixtures .\work\tests
+python .\源码\verify_features.py fixtures .\work\tests
+python .\源码\verify_fixes.py fixtures .\work\tests
+python .\源码\selection_fixtures.py .\work\tests .\work\compatibility
+python .\源码\verify_text_edit.py fixtures .\work\tests
+python .\源码\verify_office_forms.py fixtures .\work\tests
+powershell -File .\源码\build.ps1 -Test
+python .\源码\verify_pdf.py verify .\work\tests
+python .\源码\verify_features.py verify .\work\tests
+python .\源码\verify_fixes.py verify .\work\tests
+python .\源码\verify_merge.py verify .\work\tests
+python .\源码\verify_selection.py .\work\tests
+python .\源码\verify_compatibility.py .\work\tests
+python .\源码\verify_text_edit.py verify .\work\tests
+python .\源码\verify_office_forms.py verify .\work\tests
+powershell -File .\源码\test-launcher.ps1
+~~~
+
+The desktop tests cover input, saving and reopening PDFs, scan images, page order, forms, print layout, certificate signatures and launcher cleanup. Print tests use a preview controller and send no physical print jobs.
+
+For relevant changes, the Windows workflow compares results with the reviewed baseline for matching file contents. Investigate timeouts under different machine loads before changing that baseline.

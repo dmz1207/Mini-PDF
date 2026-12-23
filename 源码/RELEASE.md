@@ -1,5 +1,15 @@
-Mini PDF 0.12.9 修复了放大后移动页面、反向滚动和快速拖动滚动条时容易闪白的问题。高清内容还没到时，先显示同一页对应位置的预览。直接跳到未缓存的远页时，滚动条会立即跟手移动，画面、页码和鼠标定位一起切换。
+**Windows 10 / 11 x64** · [Mini-PDF.exe · 3.37 MiB](https://github.com/dmz1207/Mini-PDF/releases/latest/download/Mini-PDF.exe) · [Mini-PDF.zip](https://github.com/dmz1207/Mini-PDF/releases/latest/download/Mini-PDF.zip)
 
-Mini PDF now preloads nearby content in both directions and keeps a same-page preview behind newly exposed tiles. Dragging to a distant page allows up to 120 ms for its first raster before displaying the new viewport. On very slow pages the renderer may still need more time. The viewer keeps the existing 64 MiB canvas cache and renders the final image at native resolution.
+### English
 
-65 zoom and scrolling checks and 30 rendering checks passed locally. Coverage includes hand panning at 350%, rapid thumb reversals, page hit-testing, high zoom, pixel equality at four rotations and worker recovery.
+Download the EXE and run it from a writable folder, or extract the ZIP first. Read and annotate papers, edit text, organize pages and export to Word or Excel. The optional [Mini-AI package](https://github.com/dmz1207/Mini-AI) adds offline OCR, translation and formula recognition.
+
+[Project overview](https://github.com/dmz1207/Mini-PDF/blob/main/README.md) · [Release notes and SHA-256](https://github.com/dmz1207/Mini-PDF/blob/main/CHANGELOG.md)
+
+---
+
+### 简体中文
+
+将 EXE 放在可写的文件夹中，双击运行。下载 ZIP 后请先解压。可阅读和批注论文、修改文字、整理页面、导出 Word 或 Excel。按需加载 [Mini-AI 功能包](https://github.com/dmz1207/Mini-AI) 后，可离线识别文字、翻译和截取公式。
+
+[项目首页](https://github.com/dmz1207/Mini-PDF/blob/main/README.zh-CN.md) · [版本说明与 SHA-256 校验值](https://github.com/dmz1207/Mini-PDF/blob/main/CHANGELOG.zh-CN.md)
